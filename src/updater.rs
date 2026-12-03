@@ -70,6 +70,7 @@ const PROTECTED: &[&str] = &[
     "lists\\ipset-all.txt.backup",
     "utils\\check_updates.enabled",
     "utils\\game_filter.enabled",
+    "utils\\youtube_ws.enabled",
 ];
 
 pub fn zapret_remote_version() -> Result<String, String> {
@@ -195,6 +196,9 @@ pub fn apply_zapret(zip: &Path, version: &str, log: &dyn Fn(&str, Kind)) -> Resu
     }
     if !has_bat(&src) {
         return Err("В архиве не найдены файлы стратегий — обновление отменено.".into());
+    }
+    if !paths::looks_like_zapret(&src) {
+        return Err("В архиве нет bin\\winws.exe или bin\\winws2.exe — обновление отменено.".into());
     }
 
     log("Резервная копия текущих файлов...", Kind::Info);

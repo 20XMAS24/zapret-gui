@@ -27,7 +27,7 @@ fn main() {
     if !preview && !sys::is_admin() {
         if !sys::elevate(&args.join(" ")) {
             sys::msgbox(
-                "ZAPRET GUI нужны права администратора — без них winws.exe, туннель и kill switch не работают.\n\n\
+                "ZAPRET GUI нужны права администратора для запуска движка zapret, туннеля и kill switch.\n\n\
                  Запустите приложение через «Запуск от имени администратора».",
                 false,
             );
@@ -40,7 +40,7 @@ fn main() {
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
         paths::set_root(exe_dir.clone(), exe_dir);
         sys::kill_where(|p| p.name.eq_ignore_ascii_case("ZapretGUI.exe"));
-        sys::kill_where(|p| p.name.eq_ignore_ascii_case("winws.exe"));
+        sys::kill_where(|p| paths::is_winws(&p.name));
         tg::stop();
         let sb = paths::singbox().to_string_lossy().to_ascii_lowercase();
         sys::kill_where(|p| {
@@ -55,7 +55,12 @@ fn main() {
     }
 
     if !preview && !sys::single_instance("Global\\ZapretGUI_SingleInstance") {
-        sys::show_hwnd(sys::find_window(ui::TITLE));
+        let hwnd = sys::find_window(ui::TITLE);
+        if hwnd != 0 {
+            sys::show_hwnd(hwnd);
+        } else {
+            sys::msgbox("ZAPRET GUI уже запущен. Для переключения сборки завершите текущую через «Выход и остановить всё» в трее.", false);
+        }
         return;
     }
 
@@ -73,6 +78,8 @@ fn main() {
         Some(exe_dir.clone())
     } else if let Some(f) = cfg.get("ZapretFolder").map(PathBuf::from).filter(|p| paths::looks_like_zapret(p)) {
         Some(f)
+    } else if cfg!(debug_assertions) {
+        None
     } else {
         let found = exe_dir.ancestors().skip(1).take(4).find(|d| paths::looks_like_zapret(d)).map(|d| d.to_path_buf());
         if let Some(f) = &found {
@@ -83,7 +90,7 @@ fn main() {
     };
     let Some(root) = root else {
         sys::msgbox(
-            "Не найден bin\\winws.exe.\n\nПоложите ZapretGUI.exe в корень папки zapret (рядом с general.bat) \
+            "В папке bin нет winws.exe или winws2.exe.\n\nПоложите ZapretGUI.exe в корень папки zapret (рядом с general.bat) \
              или укажите путь в ZapretGUI.ini: ZapretFolder=C:\\путь\\к\\zapret",
             true,
         );

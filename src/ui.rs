@@ -18,7 +18,7 @@ use crate::theme::*;
 use crate::zapret::{self, GameMode};
 use crate::{paths, sys, tg};
 
-pub const TITLE: &str = "ZAPRET GUI";
+pub const TITLE: &str = if cfg!(debug_assertions) { "ZAPRET GUI (DEV)" } else { "ZAPRET GUI" };
 
 thread_local! {
     static TRAY: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
@@ -358,7 +358,7 @@ impl App {
                     ui.add_space(4.0);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.label(RichText::new("ZAPRET GUI").size(15.0).family(semibold()).color(c_text()));
+                        ui.label(RichText::new(TITLE).size(15.0).family(semibold()).color(c_text()));
                         ui.label(RichText::new(format!("v{} · zapret {}", crate::updater::APP_VERSION, st.zap_local)).size(11.5).color(c_muted()));
                     });
                 });
@@ -547,7 +547,7 @@ impl App {
     // ----------------------------------------------------------- strategies
 
     fn page_strategies(&mut self, ui: &mut Ui, st: &State) {
-        header(ui, "Стратегии", "Набор правил winws.exe из .bat-файлов zapret. Двойной клик — запустить.");
+        header(ui, "Стратегии", "Набор правил из .bat-файлов zapret. Двойной клик — запустить.");
         let right_w = 300.0;
         ui.horizontal_top(|ui| {
             let left_w = ui.available_width() - right_w - 12.0;
@@ -815,7 +815,7 @@ impl App {
                 });
             });
             if !paths::singbox().is_file() {
-                ui.label(RichText::new("bin\\sing-box.exe не найден — положите его рядом с winws.exe.").size(12.5).color(RED));
+                ui.label(RichText::new("Поместите sing-box.exe в папку bin.").size(12.5).color(RED));
             }
         });
         ui.add_space(4.0);
@@ -1176,7 +1176,7 @@ impl App {
                         ("StartBypassOnLaunch", false, "Включать обход при запуске", "Сразу запускать выбранную стратегию."),
                         ("MinimizeToTray", true, "Сворачивать в трей", "Крестик прячет окно, приложение остаётся в трее."),
                         ("CheckUpdates", true, "Проверять обновления при запуске", "zapret и TgWsProxy с GitHub."),
-                        ("RedirectWinwsOutput", true, "Вывод winws.exe в журнал", "Сообщения winws появятся во вкладке «Журнал»."),
+                        ("RedirectWinwsOutput", true, "Вывод движка zapret в журнал", "Сообщения движка появятся во вкладке «Журнал»."),
                     ] {
                         let mut v = self.core.cfg_bool(key, def);
                         if toggle_row(ui, &mut v, label, hint) {
@@ -1261,7 +1261,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(RichText::new("Журнал").size(22.0).family(semibold()).color(c_text()));
-                ui.label(RichText::new("События приложения, вывод winws.exe и sing-box").size(13.0).color(c_muted()));
+                ui.label(RichText::new("События приложения, вывод движка zapret и sing-box").size(13.0).color(c_muted()));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if button(ui, "Очистить", Bk::Ghost, true).clicked() {

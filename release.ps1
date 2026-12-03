@@ -94,15 +94,21 @@ New-Item -ItemType Directory -Force "$stage\bin", "$stage\zapret" | Out-Null
 Copy-Item "target\release\ZapretGUI.exe" $stage
 
 Step "zapret (official release)"
-$zv = (Invoke-WebRequest "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/main/.service/version.txt" -UseBasicParsing -TimeoutSec 60).Content.Trim()
+$zapret = Invoke-RestMethod "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases/latest" -TimeoutSec 60 -Headers @{ "User-Agent" = "ZapretGUI-release" }
+$zv = $zapret.tag_name
 $zzip = Join-Path $cache "zapret-$zv.zip"
-Fetch "https://github.com/Flowseal/zapret-discord-youtube/releases/download/$zv/zapret-discord-youtube-$zv.zip" $zzip
+$zapretUrl = ($zapret.assets | Where-Object { $_.name -eq "zapret-discord-youtube-$zv.zip" } | Select-Object -First 1).browser_download_url
+if (-not $zapretUrl) { throw "zapret release $zv has no expected ZIP asset" }
+Fetch $zapretUrl $zzip
 $zx = Expand-Fresh $zzip "zapret-$zv"
 # The release zip wraps everything in one folder: find the folder that actually holds the .bat files.
 $zsrc = @($zx) + @(Get-ChildItem -LiteralPath $zx -Directory | ForEach-Object { $_.FullName }) |
     Where-Object { Get-ChildItem -LiteralPath $_ -Filter *.bat -File } | Select-Object -First 1
 Assert-Inside $zsrc $zx
-if (-not (Test-Path -LiteralPath (Join-Path $zsrc "bin\winws.exe"))) { throw "zapret archive has no bin\winws.exe" }
+if (-not (Test-Path -LiteralPath (Join-Path $zsrc "bin\winws.exe") -PathType Leaf) -and
+    -not (Test-Path -LiteralPath (Join-Path $zsrc "bin\winws2.exe") -PathType Leaf)) {
+    throw "zapret archive has neither bin\winws.exe nor bin\winws2.exe"
+}
 Copy-Item -Path (Join-Path $zsrc "*") -Destination "$stage\zapret" -Recurse -Force
 New-Item -ItemType Directory -Force "$stage\zapret\.service" | Out-Null
 Set-Content "$stage\zapret\.service\version.txt" $zv -NoNewline -Encoding ASCII

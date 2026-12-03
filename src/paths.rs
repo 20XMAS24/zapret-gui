@@ -29,8 +29,10 @@ pub fn lists() -> PathBuf {
 pub fn utils() -> PathBuf {
     root().join("utils")
 }
-pub fn winws() -> PathBuf {
-    bin().join("winws.exe")
+pub const WINWS_NAMES: [&str; 2] = ["winws.exe", "winws2.exe"];
+
+pub fn is_winws(name: &str) -> bool {
+    WINWS_NAMES.iter().any(|exe| name.eq_ignore_ascii_case(exe))
 }
 pub fn singbox() -> PathBuf {
     bin().join("sing-box.exe")
@@ -40,6 +42,9 @@ pub fn service_bat() -> PathBuf {
 }
 pub fn game_flag() -> PathBuf {
     utils().join("game_filter.enabled")
+}
+pub fn youtube_ws_flag() -> PathBuf {
+    utils().join("youtube_ws.enabled")
 }
 pub fn tests_ps1() -> PathBuf {
     utils().join("test zapret.ps1")
@@ -53,13 +58,13 @@ pub fn proxy_json() -> PathBuf {
 
 /// Scratch space for downloads and the generated sing-box config.
 pub fn cache_dir() -> PathBuf {
-    let d = std::env::temp_dir().join("ZapretGUI");
+    let d = std::env::temp_dir().join(if cfg!(debug_assertions) { "ZapretGUI-dev" } else { "ZapretGUI" });
     let _ = std::fs::create_dir_all(&d);
     d
 }
 
 pub fn looks_like_zapret(dir: &Path) -> bool {
-    dir.join("bin").join("winws.exe").is_file()
+    WINWS_NAMES.iter().any(|exe| dir.join("bin").join(exe).is_file())
 }
 
 pub fn find_tgwsproxy() -> Option<PathBuf> {

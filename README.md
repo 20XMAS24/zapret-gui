@@ -61,13 +61,20 @@
 ## Сборка
 
 Нужен Rust (`rustup`, toolchain `stable-x86_64-pc-windows-gnu` — Visual Studio не требуется).
-Запустите `build.bat`: соберёт и положит `ZapretGUI.exe` в папку zapret.
+Обычная установка запускается через `ZapretGUI.exe` в установленной папке.
+Для разработки запустите `build.bat` из исходников. Скрипт создаёт `dev-runtime\ZapretGUI.exe`
+с отдельными стратегиями, списками, настройками и кэшем. Окно называется «ZAPRET GUI (DEV)».
+Ключ `build.bat -Run` запускает эту сборку после компиляции.
+
+При первом запуске сборщик берёт файлы Zapret из `dist\stage\zapret`, которую готовит `release.ps1`.
+Можно указать распакованный официальный архив через `build.bat -ZapretSource "C:\путь\к\zapret"`.
+Перед переключением между сборками завершите текущую через «Выход и остановить всё» в трее.
+Обе сборки используют системный WinDivert и запускаются по очереди.
 
 `Cargo.lock` закреплён на версиях `parking_lot`, `native-tls`, `libloading`, `webbrowser`, которые
 ещё не используют `windows-link` (raw-dylib требует `dlltool`+`as`, которых нет в GNU-toolchain без MinGW).
 `build.rs` встраивает манифест `requireAdministrator` и многомасштабную иконку из `installer/app.ico`,
 а также подкладывает `shlwapi.dll` для линковки. `build_resources.rs` создаёт COFF-ресурсы без windres/SDK.
-`build.bat` не завершает работающее приложение: для установки сборки сначала выйдите через трей.
 
 Для разработки: `ZAPRET_NO_MANIFEST=1 cargo test` и запуск без прав `ZapretGUI.exe --preview --page=N`.
 Сетевые тесты запускаются отдельно: задайте `ZAPRET_LIVE_PROFILE` (путь к локальному JSON профилей)

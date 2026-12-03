@@ -115,10 +115,10 @@ pub fn run(log: &dyn Fn(&str, Kind)) {
         }
     }
 
-    let winws = has_proc("winws");
+    let winws = procs.iter().any(|p| paths::is_winws(&p.name));
     let wd = sys::service_state("WinDivert");
     if !winws && matches!(wd, Some(sys::SVC_RUNNING) | Some(sys::SVC_STOP_PENDING)) {
-        log("[?] winws.exe не запущен, но служба WinDivert активна — её использует другой обход", Kind::Warn);
+        log("[?] Движок zapret остановлен, но служба WinDivert активна — её использует другой обход", Kind::Warn);
     }
 
     let found: Vec<&str> = ["GoodbyeDPI", "discordfix_zapret", "winws1", "winws2"]

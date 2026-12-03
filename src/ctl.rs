@@ -206,8 +206,8 @@ impl Core {
 
     pub fn init(self: &Arc<Self>, autostart: bool) {
         self.log(&format!("Папка zapret: {}", paths::root().display()), Kind::Dim);
-        if !paths::winws().is_file() {
-            self.log("bin\\winws.exe не найден — положите ZapretGUI.exe в корень папки zapret.", Kind::Error);
+        if !paths::looks_like_zapret(paths::root()) {
+            self.log("В папке bin нет winws.exe или winws2.exe.", Kind::Error);
         }
         self.reload_strategies();
         {
@@ -292,6 +292,9 @@ impl Core {
 
     /// First start of a new version (self-update or manual install): show what changed, once.
     fn detect_new_version(self: &Arc<Self>) {
+        if cfg!(debug_assertions) {
+            return;
+        }
         let cur = updater::APP_VERSION;
         let last = {
             let mut c = lock(&self.cfg);
@@ -337,8 +340,20 @@ impl Core {
 
     fn poll(self: &Arc<Self>) {
         let procs = sys::processes();
-        let zap = procs.iter().any(|p| p.name.eq_ignore_ascii_case("winws.exe"));
+        let zap = procs.iter().any(|p| paths::is_winws(&p.name));
         let tgr = tg::is_running_in(&procs);
+
+        let engine_exit = {
+            let mut child = lock(&self.winws);
+            let exit = child.as_mut().and_then(|c| c.try_wait().ok().flatten());
+            if exit.is_some() {
+                *child = None;
+            }
+            exit
+        };
+        if let Some(status) = engine_exit {
+            self.log(&format!("Движок zapret завершился ({status})."), Kind::Error);
+        }
 
         // Has the tunnel died under us?
         let exited = {
@@ -361,7 +376,7 @@ impl Core {
 
         let mut s = self.st();
         let mut changed = false;
-        if s.zapret_running != zap {
+        if !s.bypass_busy && s.zapret_running != zap {
             s.zapret_running = zap;
             if !zap {
                 s.current_strategy = None;
@@ -484,6 +499,17 @@ impl Core {
             return Err("стратегия не выбрана.".into());
         }
 
+        let call_of_duty = strategy == zapret::CALL_OF_DUTY;
+        let bat = paths::root().join(&bat_name);
+        if !bat.is_file() {
+            return Err(format!("файл стратегии не найден: {bat_name}"));
+        }
+        let launch = zapret::build_command(&bat, call_of_duty)?;
+        let engine = paths::bin().join(launch.exe);
+        if !engine.is_file() {
+            return Err(format!("для стратегии {bat_name} нужен bin\\{}, но файл отсутствует.", launch.exe));
+        }
+
         if sys::service_state("zapret") == Some(sys::SVC_RUNNING) {
             if !remove_service {
                 self.st().confirm = Some(Confirm::RemoveService);
@@ -495,29 +521,20 @@ impl Core {
             self.log("Служба zapret остановлена и удалена.", Kind::Info);
         }
 
-        let call_of_duty = strategy == zapret::CALL_OF_DUTY;
-        let bat = paths::root().join(&bat_name);
-        if !bat.is_file() {
-            return Err(format!("файл стратегии не найден: {bat_name}"));
-        }
-        if !paths::winws().is_file() {
-            return Err("не найден bin\\winws.exe — приложение лежит не в папке zapret.".into());
-        }
-        let args = zapret::build_args(&bat, call_of_duty)?;
         if call_of_duty {
             self.log(&format!("Call of Duty: доменный список добавлен к {}. Игровой фильтр выключен.", zapret::strip_bat(&bat_name)), Kind::Info);
         }
 
-        self.log(&format!("Запуск: {}", zapret::strip_bat(&strategy)), Kind::Info);
+        self.log(&format!("Запуск: {} ({})", zapret::strip_bat(&strategy), launch.exe), Kind::Info);
         zapret::ensure_user_lists();
         zapret::enable_tcp_timestamps();
         self.kill_winws();
 
         let redirect = self.cfg_bool("RedirectWinwsOutput", true);
-        let mut cmd = sys::hidden(paths::winws());
+        let mut cmd = sys::hidden(engine);
         {
             use std::os::windows::process::CommandExt;
-            cmd.raw_arg(&args);
+            cmd.raw_arg(&launch.args);
         }
         cmd.current_dir(paths::bin());
         if redirect {
@@ -525,12 +542,22 @@ impl Core {
         } else {
             cmd.stdout(Stdio::null()).stderr(Stdio::null());
         }
-        let mut child = cmd.spawn().map_err(|e| format!("не удалось запустить winws.exe: {e}"))?;
+        let mut child = cmd.spawn().map_err(|e| format!("не удалось запустить {}: {e}", launch.exe))?;
         if let Some(o) = child.stdout.take() {
             self.pipe_to_log(o, Kind::Dim, "");
         }
         if let Some(e) = child.stderr.take() {
             self.pipe_to_log(e, Kind::Warn, "");
+        }
+        thread::sleep(Duration::from_millis(300));
+        match child.try_wait() {
+            Ok(Some(status)) => return Err(format!("{} завершился при запуске ({status}).", launch.exe)),
+            Ok(None) => {}
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("не удалось проверить запуск {}: {e}", launch.exe));
+            }
         }
         *lock(&self.winws) = Some(child);
 
@@ -560,7 +587,7 @@ impl Core {
             let _ = c.kill();
             let _ = c.wait();
         }
-        sys::kill_where(|p| p.name.eq_ignore_ascii_case("winws.exe"));
+        sys::kill_where(|p| paths::is_winws(&p.name));
     }
 
     fn stop_bypass_sync(&self) -> Result<(), String> {
@@ -583,7 +610,7 @@ impl Core {
 
         self.kill_winws();
         if is_winws_running() {
-            return Err("процесс winws.exe ещё работает.".into());
+            return Err("движок zapret ещё работает.".into());
         }
         let mut s = self.st();
         s.zapret_running = false;
@@ -683,6 +710,9 @@ impl Core {
 
     /// Returns true when an automatic self-update has been started.
     fn check_app(self: &Arc<Self>, manual: bool) -> bool {
+        if cfg!(debug_assertions) {
+            return false;
+        }
         let repo = self.update_repo();
         if repo.starts_with("OWNER/") {
             return false; // repository not configured in this build
@@ -969,7 +999,7 @@ impl Core {
                 let state = me.st();
                 let strategy = state.current_strategy.as_deref().unwrap_or("не определена");
                 format!(
-                    "Активная стратегия: {strategy}\nwinws.exe: {}\nНастройка игрового фильтра: {}\nТуннель ZapretGUI: {}",
+                    "Активная стратегия: {strategy}\nДвижок zapret: {}\nНастройка игрового фильтра: {}\nТуннель ZapretGUI: {}",
                     if is_winws_running() { "запущен" } else { "остановлен" },
                     if strategy == zapret::CALL_OF_DUTY { GameMode::Off.label() } else { GameMode::read().label() },
                     match state.proxy {
@@ -1374,7 +1404,7 @@ impl Core {
 }
 
 pub fn is_winws_running() -> bool {
-    sys::processes().iter().any(|p| p.name.eq_ignore_ascii_case("winws.exe"))
+    sys::processes().iter().any(|p| paths::is_winws(&p.name))
 }
 
 /// Kills sing-box processes that run from our bin folder. Returns how many.
